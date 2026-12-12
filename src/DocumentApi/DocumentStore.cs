@@ -69,4 +69,28 @@ public sealed class DocumentStore(IConfiguration config)
         while (reader.Read()) result.Add(Read(reader));
         return result;
     }
+    public (int Code, string? Error, Document? Doc) Transition(string id, string action, ProcessDocument input)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var doc = Get(connection, transaction, id);
+        if (doc is null) return (404, "Không tìm thấy tài liệu.", null);
+        var actor = input.Actor?.Trim();
+        var expected = action == "submit" ? "Draft" : "Submitted";
+        var authorized = action == "submit" ? doc.Creator : doc.Approver;
+        var next = action switch { "submit" => "Submitted", "approve" => "Approved", "reject" => "Rejected", _ => throw new ArgumentException("Invalid action") };
+        if (string.IsNullOrWhiteSpace(actor)) return (400, "Thiếu người xử lý.", null);
+        if (actor != authorized) return (403, "Người xử lý không phù hợp.", null);
+        if (doc.Status != expected) return (409, "Trạng thái không cho phép thao tác.", null);
+        if (action == "reject" && string.IsNullOrWhiteSpace(input.Note)) return (400, "Cần nhập lý do từ chối.", null);
+        var now = Now();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE Documents SET Status=$next,UpdatedAt=$now WHERE Id=$id AND Status=$expected";
+        command.Parameters.AddWithValue("$next",next); command.Parameters.AddWithValue("$now",now);
+        command.Parameters.AddWithValue("$id",id); command.Parameters.AddWithValue("$expected",expected);
+        if (command.ExecuteNonQuery() != 1) return (409, "Tài liệu đã thay đổi.", null);
+        transaction.Commit();
+        return (200, null, doc with { Status=next, UpdatedAt=now });
+    }
 }

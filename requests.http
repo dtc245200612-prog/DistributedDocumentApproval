@@ -10,3 +10,19 @@ Content-Type: application/json
 GET {{base}}/documents
 ###
 GET {{base}}/documents/{{create.response.body.$.id}}
+###
+POST {{base}}/documents/{{create.response.body.$.id}}/submit
+Content-Type: application/json
+
+{"actor":"Tai","note":"Gửi duyệt"}
+###
+POST {{base}}/documents/{{create.response.body.$.id}}/approve
+Content-Type: application/json
+
+{"actor":"QuanLy","note":"Đồng ý"}
+###
+# Tạo tài liệu khác, submit rồi thử reject thay vì approve
+POST {{base}}/documents/{{create.response.body.$.id}}/reject
+Content-Type: application/json
+
+{"actor":"QuanLy","note":"Thiếu thông tin"}
