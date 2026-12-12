@@ -3,4 +3,13 @@ builder.Services.AddSingleton<DocumentStore>();
 var app = builder.Build();
 app.Services.GetRequiredService<DocumentStore>().Initialize();
 app.MapGet("/health", () => Results.Ok(new { service = "Document API", status = "OK" }));
+app.MapPost("/documents", (CreateDocument input, DocumentStore store) =>
+{
+    if (string.IsNullOrWhiteSpace(input.Title) || string.IsNullOrWhiteSpace(input.Creator) || string.IsNullOrWhiteSpace(input.Approver))
+        return Results.BadRequest(new { error = "Cần nhập tiêu đề, người tạo và người phê duyệt." });
+    var doc = store.Create(input);
+    return Results.Created($"/documents/{doc.Id}", doc);
+});
+app.MapGet("/documents", (DocumentStore store) => Results.Ok(store.List()));
+app.MapGet("/documents/{id}", (string id, DocumentStore store) => store.Get(id) is {} doc ? Results.Ok(doc) : Results.NotFound());
 app.Run();

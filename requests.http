@@ -1,0 +1,12 @@
+@base = http://localhost:5080
+GET {{base}}/health
+###
+# @name create
+POST {{base}}/documents
+Content-Type: application/json
+
+{"title":"Đơn xin nghỉ","content":"Nội dung mẫu","creator":"Tai","approver":"QuanLy"}
+###
+GET {{base}}/documents
+###
+GET {{base}}/documents/{{create.response.body.$.id}}
