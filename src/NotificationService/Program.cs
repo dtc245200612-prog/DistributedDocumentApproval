@@ -1,0 +1,10 @@
+var builder=WebApplication.CreateBuilder(args);
+builder.Services.AddSingleton<NotificationStore>();
+builder.Services.AddHostedService<EventConsumer>();
+builder.Services.AddCors(o=>o.AddDefaultPolicy(p=>p.WithOrigins("http://localhost:5080","http://127.0.0.1:5080").AllowAnyHeader().AllowAnyMethod()));
+var app=builder.Build();
+app.Services.GetRequiredService<NotificationStore>().Initialize();
+app.UseCors();
+app.MapGet("/health",()=>Results.Ok(new { service="Notification Service",status="OK" }));
+app.MapGet("/notifications",(string? user,NotificationStore store)=>Results.Ok(store.List(user)));
+app.Run();
