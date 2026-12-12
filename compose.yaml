@@ -14,5 +14,36 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
+  document-api:
+    build:
+      context: .
+      dockerfile: src/DocumentApi/Dockerfile
+    environment:
+      RabbitMq__Host: rabbitmq
+      Database__Path: /app/data/documents.db
+    ports:
+      - "127.0.0.1:5080:8080"
+    volumes:
+      - document-data:/app/data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+  notification-service:
+    build:
+      context: .
+      dockerfile: src/NotificationService/Dockerfile
+    environment:
+      RabbitMq__Host: rabbitmq
+      Database__Path: /app/data/notifications.db
+    ports:
+      - "127.0.0.1:5081:8080"
+    volumes:
+      - notification-data:/app/data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
 volumes:
   rabbit-data:
+  document-data:
+  notification-data:
