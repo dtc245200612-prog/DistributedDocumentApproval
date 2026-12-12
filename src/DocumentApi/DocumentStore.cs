@@ -1,4 +1,6 @@
 using Microsoft.Data.Sqlite;
+using Shared;
+using System.Text.Json;
 public sealed class DocumentStore(IConfiguration config)
 {
     private readonly string path = config["Database:Path"] ?? "data/documents.db";
@@ -28,6 +30,7 @@ public sealed class DocumentStore(IConfiguration config)
               Action TEXT NOT NULL, FromStatus TEXT, ToStatus TEXT NOT NULL,
               Actor TEXT NOT NULL, Note TEXT NOT NULL, OccurredAt TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS IX_History_Document ON History(DocumentId, OccurredAt);
+            CREATE TABLE IF NOT EXISTS Outbox (Id TEXT PRIMARY KEY, Payload TEXT NOT NULL, Published INTEGER NOT NULL DEFAULT 0);
             """;
         command.ExecuteNonQuery();
     }
@@ -99,6 +102,15 @@ public sealed class DocumentStore(IConfiguration config)
         command.Parameters.AddWithValue("$id",id); command.Parameters.AddWithValue("$expected",expected);
         if (command.ExecuteNonQuery() != 1) return (409, "Tài liệu đã thay đổi.", null);
         AddHistory(connection, transaction, id, action, expected, next, actor, input.Note ?? "", now);
+        var evt = new DocumentEvent(Guid.NewGuid().ToString(), id, doc.Title, doc.Creator, doc.Approver, next, actor, input.Note ?? "", now);
+        using (var outbox = connection.CreateCommand())
+        {
+            outbox.Transaction=transaction;
+            outbox.CommandText="INSERT INTO Outbox(Id,Payload) VALUES ($id,$payload)";
+            outbox.Parameters.AddWithValue("$id",evt.EventId);
+            outbox.Parameters.AddWithValue("$payload",JsonSerializer.Serialize(evt));
+            outbox.ExecuteNonQuery();
+        }
         transaction.Commit();
         return (200, null, doc with { Status=next, UpdatedAt=now });
     }
@@ -119,5 +131,19 @@ public sealed class DocumentStore(IConfiguration config)
         var items=new List<HistoryEntry>();
         while(r.Read()) items.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.IsDBNull(3)?null:r.GetString(3),r.GetString(4),r.GetString(5),r.GetString(6),r.GetString(7)));
         return items;
+    }
+    public List<(string Id,string Payload)> PendingEvents()
+    {
+        using var c=Open(); using var cmd=c.CreateCommand();
+        cmd.CommandText="SELECT Id,Payload FROM Outbox WHERE Published=0 ORDER BY rowid LIMIT 50";
+        using var r=cmd.ExecuteReader(); var result=new List<(string,string)>();
+        while(r.Read()) result.Add((r.GetString(0),r.GetString(1)));
+        return result;
+    }
+    public void MarkPublished(string id)
+    {
+        using var c=Open(); using var cmd=c.CreateCommand();
+        cmd.CommandText="UPDATE Outbox SET Published=1 WHERE Id=$id";
+        cmd.Parameters.AddWithValue("$id",id); cmd.ExecuteNonQuery();
     }
 }
