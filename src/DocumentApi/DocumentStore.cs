@@ -23,6 +23,11 @@ public sealed class DocumentStore(IConfiguration config)
               Creator TEXT NOT NULL, Approver TEXT NOT NULL,
               Status TEXT NOT NULL CHECK(Status IN ('Draft','Submitted','Approved','Rejected')),
               CreatedAt TEXT NOT NULL, UpdatedAt TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS History (
+              Id TEXT PRIMARY KEY, DocumentId TEXT NOT NULL REFERENCES Documents(Id),
+              Action TEXT NOT NULL, FromStatus TEXT, ToStatus TEXT NOT NULL,
+              Actor TEXT NOT NULL, Note TEXT NOT NULL, OccurredAt TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS IX_History_Document ON History(DocumentId, OccurredAt);
             """;
         command.ExecuteNonQuery();
     }
@@ -42,6 +47,7 @@ public sealed class DocumentStore(IConfiguration config)
         command.Parameters.AddWithValue("$approver",d.Approver); command.Parameters.AddWithValue("$status",d.Status);
         command.Parameters.AddWithValue("$created",d.CreatedAt); command.Parameters.AddWithValue("$updated",d.UpdatedAt);
         command.ExecuteNonQuery();
+        AddHistory(connection, transaction, d.Id, "create", null, "Draft", d.Creator, "", now);
         transaction.Commit();
         return d;
     }
@@ -59,11 +65,13 @@ public sealed class DocumentStore(IConfiguration config)
         using var reader = command.ExecuteReader();
         return reader.Read() ? Read(reader) : null;
     }
-    public List<Document> List()
+    public List<Document> List(string? status, string? handler)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT * FROM Documents ORDER BY CreatedAt DESC";
+        command.CommandText = "SELECT * FROM Documents WHERE ($status IS NULL OR Status=$status) AND ($handler IS NULL OR Approver=$handler) ORDER BY CreatedAt DESC";
+        command.Parameters.AddWithValue("$status", (object?)status ?? DBNull.Value);
+        command.Parameters.AddWithValue("$handler", (object?)handler ?? DBNull.Value);
         using var reader = command.ExecuteReader();
         var result = new List<Document>();
         while (reader.Read()) result.Add(Read(reader));
@@ -90,7 +98,26 @@ public sealed class DocumentStore(IConfiguration config)
         command.Parameters.AddWithValue("$next",next); command.Parameters.AddWithValue("$now",now);
         command.Parameters.AddWithValue("$id",id); command.Parameters.AddWithValue("$expected",expected);
         if (command.ExecuteNonQuery() != 1) return (409, "Tài liệu đã thay đổi.", null);
+        AddHistory(connection, transaction, id, action, expected, next, actor, input.Note ?? "", now);
         transaction.Commit();
         return (200, null, doc with { Status=next, UpdatedAt=now });
+    }
+    private static void AddHistory(SqliteConnection c, SqliteTransaction t, string id, string action, string? from, string to, string actor, string note, string now)
+    {
+        using var cmd = c.CreateCommand(); cmd.Transaction=t;
+        cmd.CommandText="INSERT INTO History VALUES ($key,$id,$action,$from,$to,$actor,$note,$now)";
+        cmd.Parameters.AddWithValue("$key",Guid.NewGuid().ToString()); cmd.Parameters.AddWithValue("$id",id);
+        cmd.Parameters.AddWithValue("$action",action); cmd.Parameters.AddWithValue("$from",(object?)from ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$to",to); cmd.Parameters.AddWithValue("$actor",actor);
+        cmd.Parameters.AddWithValue("$note",note); cmd.Parameters.AddWithValue("$now",now); cmd.ExecuteNonQuery();
+    }
+    public List<HistoryEntry> History(string id)
+    {
+        using var c=Open(); using var cmd=c.CreateCommand();
+        cmd.CommandText="SELECT * FROM History WHERE DocumentId=$id ORDER BY OccurredAt, rowid";
+        cmd.Parameters.AddWithValue("$id",id); using var r=cmd.ExecuteReader();
+        var items=new List<HistoryEntry>();
+        while(r.Read()) items.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.IsDBNull(3)?null:r.GetString(3),r.GetString(4),r.GetString(5),r.GetString(6),r.GetString(7)));
+        return items;
     }
 }

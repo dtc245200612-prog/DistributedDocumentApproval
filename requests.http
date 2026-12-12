@@ -26,3 +26,7 @@ POST {{base}}/documents/{{create.response.body.$.id}}/reject
 Content-Type: application/json
 
 {"actor":"QuanLy","note":"Thiếu thông tin"}
+###
+GET {{base}}/documents?status=Approved&handler=QuanLy
+###
+GET {{base}}/documents/{{create.response.body.$.id}}/history
