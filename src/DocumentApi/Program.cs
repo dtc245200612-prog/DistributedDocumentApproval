@@ -3,6 +3,8 @@ builder.Services.AddSingleton<DocumentStore>();
 builder.Services.AddHostedService<OutboxPublisher>();
 var app = builder.Build();
 app.Services.GetRequiredService<DocumentStore>().Initialize();
+app.UseDefaultFiles();
+app.UseStaticFiles();
 app.MapGet("/health", () => Results.Ok(new { service = "Document API", status = "OK" }));
 app.MapPost("/documents", (CreateDocument input, DocumentStore store) =>
 {
